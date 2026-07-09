@@ -1,0 +1,54 @@
+seed: 2026
+
+data:
+  path: results/ethnobotany/preprocessing/processed
+  negative_ratio: 1.0
+  max_positive: null
+  smoke_max_positive: 1000
+
+semantic:
+  model_name: models/SapBERT-from-PubMedBERT-fulltext
+  input_mode: name
+  pooling: cls
+  embedding_cache: results/ethnobotany/cache/pubmedbert/entity_embeddings.pt
+  batch_size: 64
+  max_length: 25
+  use_template_for_missing: false
+  text_tables:
+    herb: results/ethnobotany/preprocessing/text_tables/herb_names.csv
+    compound: results/ethnobotany/preprocessing/text_tables/compound_names.csv
+    protein: results/ethnobotany/preprocessing/text_tables/protein_names.csv
+    disease: results/ethnobotany/preprocessing/text_tables/disease_names.csv
+
+model:
+  name: llm_h2g
+  hidden_dim: 128
+  num_layers: 7
+  dropout: 0.1
+  predictor: mlp
+  use_bridge: true
+
+training:
+  epochs: 4
+  batch_size: 4096
+  eval_batch_size: 8192
+  smoke_batch_size: 512
+  lr: 0.0014
+  weight_decay: 0.00015
+  contrastive_weight: 0.004
+  temperature: 0.9
+  synthetic_semantic_for_smoke: false
+
+evaluation:
+  folds: 5
+  single_fold: null
+
+runtime:
+  device: cuda
+  gpu_id: 0
+  mixed_precision: false
+  num_workers: 4
+
+output:
+  dir: results/ethnobotany/metrics/main
+  checkpoint_dir: results/ethnobotany/checkpoints/main
