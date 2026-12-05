@@ -5,7 +5,7 @@ from copy import deepcopy
 import csv
 from pathlib import Path
 
-from llm_h2g.data import load_hghda_data
+from llm_h2g.data import data_load_kwargs, load_hghda_data
 from llm_h2g.training import run_cross_validation
 from llm_h2g.utils import load_config, seed_everything
 from llm_h2g.utils.io import ensure_dir
@@ -42,9 +42,7 @@ def main() -> None:
     seed_everything(int(base_config.get("seed", 2026)))
     data = load_hghda_data(
         base_config.get("data", {}).get("path", "dataset.zip"),
-        max_positive=base_config.get("data", {}).get("max_positive"),
-        negative_ratio=float(base_config.get("data", {}).get("negative_ratio", 1.0)),
-        seed=int(base_config.get("seed", 2026)),
+        **data_load_kwargs(base_config),
     )
     out_dir = ensure_dir(base_config.get("output", {}).get("dir", "results/llm_h2g"))
     all_rows = []

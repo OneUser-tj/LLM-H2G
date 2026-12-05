@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 import csv
 
-from llm_h2g.data import load_hghda_data
+from llm_h2g.data import data_load_kwargs, load_hghda_data
 from llm_h2g.training import run_cross_validation
 from llm_h2g.utils import load_config, seed_everything
 from llm_h2g.utils.io import ensure_dir, write_json
@@ -27,9 +27,7 @@ def main() -> None:
     data_cfg = config.get("data", {})
     data = load_hghda_data(
         data_cfg.get("path", "dataset.zip"),
-        max_positive=data_cfg.get("max_positive"),
-        negative_ratio=float(data_cfg.get("negative_ratio", 1.0)),
-        seed=int(config.get("seed", 2026)),
+        **data_load_kwargs(config),
     )
     model_name = config.get("model", {}).get("name", "hghda")
     results = run_cross_validation(model_name, data, config)

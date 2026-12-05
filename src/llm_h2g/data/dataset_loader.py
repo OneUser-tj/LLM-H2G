@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import random
 import zipfile
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import numpy as np
 import torch
@@ -170,6 +170,45 @@ def _load_labeled_pairs(
     return np.asarray(pairs, dtype=np.int64)
 
 
+def _load_labeled_pairs_hghda(
+    source: DataSource,
+    herb_map: Dict[str, int],
+    disease_map: Dict[str, int],
+    seed: int,
+) -> np.ndarray:
+    # Replicates HGHDA util/io.py loadDataSet: positives kept in H_D.txt file order,
+    # then 1:1 negatives drawn with random.Random(seed).sample over the raw lines of
+    # negativehdlist.txt and appended after the positives. No shuffling: the record
+    # order defines the ind % k fold assignment, so it must match HGHDA exactly.
+    positives: List[Tuple[int, int, int]] = []
+    for line in source.lines("H_D.txt"):
+        parts = line.strip().split("\t")
+        if len(parts) < 2 or parts[0] not in herb_map or parts[1] not in disease_map:
+            continue
+        positives.append((herb_map[parts[0]], disease_map[parts[1]], 1))
+
+    raw_negatives = list(source.lines("negativehdlist.txt"))
+    sampled = random.Random(seed).sample(raw_negatives, min(len(positives), len(raw_negatives)))
+    negatives: List[Tuple[int, int, int]] = []
+    for line in sampled:
+        parts = line.strip().split("\t")
+        if len(parts) < 2 or parts[0] not in herb_map or parts[1] not in disease_map:
+            continue
+        negatives.append((herb_map[parts[0]], disease_map[parts[1]], 0))
+    return np.asarray(positives + negatives, dtype=np.int64)
+
+
+def data_load_kwargs(config: Mapping[str, Any]) -> Dict[str, Any]:
+    data_cfg = config.get("data", {})
+    return {
+        "max_positive": data_cfg.get("max_positive"),
+        "negative_ratio": float(data_cfg.get("negative_ratio", 1.0)),
+        "seed": int(config.get("seed", 2026)),
+        "pair_mode": data_cfg.get("pair_mode", "default"),
+        "negative_seed": data_cfg.get("negative_seed"),
+    }
+
+
 def _map_edges(rows: List[Tuple[str, ...]], left: Dict[str, int], right: Dict[str, int]) -> np.ndarray:
     mapped = [(left[a], right[b]) for a, b, *_ in rows if a in left and b in right]
     return np.asarray(mapped, dtype=np.int64)
@@ -181,6 +220,8 @@ def load_hghda_data(
     negative_ratio: float = 1.0,
     seed: int = 2026,
     load_pairs: bool = True,
+    pair_mode: str = "default",
+    negative_seed: Optional[int] = None,
 ) -> HeteroGraphData:
     source = DataSource(data_path)
     try:
@@ -210,8 +251,19 @@ def load_hghda_data(
                 f"protein feature rows {protein_features.shape[0]} != proteins {len(protein_map)}"
             )
 
-        hd_pairs = (
-            _load_labeled_pairs(
+        if not load_pairs:
+            hd_pairs = np.empty((0, 3), dtype=np.int64)
+        elif pair_mode == "hghda":
+            if max_positive is not None:
+                raise ValueError("pair_mode='hghda' replicates the HGHDA protocol and does not support max_positive")
+            hd_pairs = _load_labeled_pairs_hghda(
+                source,
+                herb_map,
+                disease_map,
+                seed=int(negative_seed if negative_seed is not None else seed),
+            )
+        elif pair_mode == "default":
+            hd_pairs = _load_labeled_pairs(
                 source,
                 herb_map,
                 disease_map,
@@ -219,9 +271,8 @@ def load_hghda_data(
                 negative_ratio=negative_ratio,
                 seed=seed,
             )
-            if load_pairs
-            else np.empty((0, 3), dtype=np.int64)
-        )
+        else:
+            raise ValueError(f"Unsupported pair_mode: {pair_mode!r}")
 
         return HeteroGraphData(
             hc_edges=_map_edges(hc_raw, herb_map, compound_map),

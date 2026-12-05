@@ -9,7 +9,7 @@ import torch
 import torch.nn.functional as F
 from torch.cuda.amp import GradScaler, autocast
 
-from .data import HeteroGraphData, make_stratified_folds
+from .data import HeteroGraphData, make_cold_start_folds, make_round_robin_folds, make_stratified_folds
 from .losses import info_nce_loss
 from .models import HGHDALike, LLMH2G
 from .utils.metrics import binary_metrics
@@ -178,11 +178,27 @@ def train_one_fold(
 
 
 def run_cross_validation(model_name: str, data: HeteroGraphData, config: Dict[str, Any]) -> list[Dict[str, float]]:
-    folds = make_stratified_folds(
-        data.hd_pairs[:, 2],
-        n_splits=int(config.get("evaluation", {}).get("folds", 5)),
-        seed=int(config.get("seed", 2026)),
-    )
+    eval_cfg = config.get("evaluation", {})
+    n_splits = int(eval_cfg.get("folds", 5))
+    fold_mode = eval_cfg.get("fold_mode", "stratified")
+    if fold_mode == "hghda":
+        folds = make_round_robin_folds(len(data.hd_pairs), n_splits)
+    elif fold_mode == "cold":
+        inv_herb = {idx: raw for raw, idx in data.herb_raw_to_idx.items()}
+        pair_herbs = [inv_herb[int(h)] for h in data.hd_pairs[:, 0]]
+        folds = make_cold_start_folds(
+            pair_herbs,
+            n_splits,
+            seed=int(eval_cfg.get("fold_seed", 42)),
+        )
+    elif fold_mode == "stratified":
+        folds = make_stratified_folds(
+            data.hd_pairs[:, 2],
+            n_splits=n_splits,
+            seed=int(config.get("seed", 2026)),
+        )
+    else:
+        raise ValueError(f"Unsupported evaluation fold_mode: {fold_mode!r}")
     requested_fold = config.get("evaluation", {}).get("single_fold")
     results = []
     for fold_id, (train_idx, test_idx) in enumerate(folds, start=1):
